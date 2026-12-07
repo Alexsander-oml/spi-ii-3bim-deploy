@@ -104,7 +104,7 @@ class SearchEndpointsTestCase(unittest.TestCase):
         response = self.client.get(
             "/api/servidores",
             query_string={
-                "similar": "Ana",
+                "similar": "%Ana%",
                 "limit": "10",
                 "page": "2",
                 "page_size": "2",
@@ -125,11 +125,32 @@ class SearchEndpointsTestCase(unittest.TestCase):
             },
         )
         self.assertEqual(cursor.execute.call_count, 2)
-        self.assertEqual(cursor.execute.call_args_list[0].args[1], ("Ana",))
-        self.assertEqual(
-            cursor.execute.call_args_list[1].args[1],
-            ("Ana", "Ana", 2, 2),
+        count_sql, count_values = cursor.execute.call_args_list[0].args
+        search_sql, search_values = cursor.execute.call_args_list[1].args
+        self.assertIn("servidor.nome ILIKE %s", count_sql)
+        self.assertIn("servidor.nome ILIKE %s", search_sql)
+        self.assertNotIn("<->", search_sql)
+        self.assertEqual(count_values, ("%Ana%",))
+        self.assertEqual(search_values, ("%Ana%", 2, 2))
+
+    @patch("app.get_connection")
+    def test_similar_search_without_wildcard_keeps_trigram_similarity(
+        self, mock_get_connection
+    ):
+        cursor = self.database_cursor(mock_get_connection)
+        cursor.fetchall.return_value = [
+            (3, "Ana Costa", "Analista", "RJ", "Ministerio da Gestao"),
+        ]
+
+        response = self.client.get(
+            "/api/servidores", query_string={"similar": "Ana", "limit": "10"}
         )
+
+        self.assertEqual(response.status_code, 200)
+        search_sql, search_values = cursor.execute.call_args.args
+        self.assertIn("servidor.nome %% %s", search_sql)
+        self.assertIn("servidor.nome <-> %s", search_sql)
+        self.assertEqual(search_values, ("Ana", "Ana", 10))
 
     @patch("app.get_connection")
     def test_empty_search_returns_not_found_envelope(self, mock_get_connection):
