@@ -76,22 +76,36 @@ function isApiResponse(payload: unknown): payload is ApiResponse {
     : candidate.dados === null
 }
 
+function definirFiltroNome(
+  searchParams: URLSearchParams,
+  values: SearchFormValues,
+) {
+  if (!values.nome) {
+    return
+  }
+
+  if (values.usarSimilaridade) {
+    // Busca aproximada (pg_trgm): % vira separador para não cair no ILIKE.
+    const termo = values.nome.replace(/%/g, ' ').replace(/\s+/g, ' ').trim()
+    // Só curingas/espaços: envia o original para a API recusar a entrada.
+    searchParams.set('similar', termo || values.nome)
+    searchParams.set('limit', values.limite)
+    return
+  }
+
+  // Sem similaridade: com % é padrão (ILIKE, limite padrão da API); sem %, exata.
+  if (values.nome.includes('%')) {
+    searchParams.set('similar', values.nome)
+  } else {
+    searchParams.set('nome', values.nome)
+  }
+}
+
 async function buscarServidores(page: number, values?: SearchFormValues) {
   const searchParams = new URLSearchParams()
 
   if (values) {
-    // Nome com % vira busca por similaridade; sem %, busca exata.
-    if (values.nome) {
-      if (values.nome.includes('%')) {
-        searchParams.set('similar', values.nome)
-
-        if (values.limite) {
-          searchParams.set('limit', values.limite)
-        }
-      } else {
-        searchParams.set('nome', values.nome)
-      }
-    }
+    definirFiltroNome(searchParams, values)
 
     const exactFilters = [
       ['cargo', values.cargo],
